@@ -193,9 +193,9 @@ function StartSessionModal({ presentation, onClose }) {
       const [{ data: slides, error: e1 }, { data: open, error: e2 }] = await Promise.all([
         supabase.from('slides').select('id, slide_order, correct_answer')
           .eq('presentation_id', presentation.id).order('slide_order'),
-        supabase.from('sessions').select('id, status, current_slide_id, created_at')
+        supabase.from('sessions').select('id, status, current_slide_id, started_at')
           .eq('presentation_id', presentation.id).in('status', ['active', 'paused'])
-          .order('created_at', { ascending: false }).limit(1),
+          .order('started_at', { ascending: false }).limit(1),
       ])
       if (e1 || e2) throw (e1 || e2)
 
@@ -206,7 +206,7 @@ function StartSessionModal({ presentation, onClose }) {
         if (prev.status === 'paused') {
           // Sesión pausada antes de la última slide: retomarla sigue donde quedó
           const n = slides.findIndex(s => s.id === prev.current_slide_id) + 1
-          const fecha = new Date(prev.created_at).toLocaleDateString('es-CL')
+          const fecha = new Date(prev.started_at).toLocaleDateString('es-CL')
           if (confirm(`Este test tiene una sesión pausada (iniciada el ${fecha}${n ? `, quedó en la slide ${n} de ${slides.length}` : ''}).\n\n` +
                       '¿Retomarla? Si eliges Cancelar se creará una sesión nueva y la pausada seguirá esperando.')) {
             const { error } = await resumeSessionRow(prev.id)
