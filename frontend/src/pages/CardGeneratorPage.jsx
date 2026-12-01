@@ -76,6 +76,10 @@ function Card({ id, cardSize = 200 }) {
 }
 
 // ── Print helper — 2 tarjetas por hoja carta, nombre grande abajo ──
+// Cada tarjeta (con su ayuda, nombre y RUT) se imprime girada 90° a la
+// derecha: la A queda a la derecha y el nombre a la izquierda, leyéndose de
+// arriba hacia abajo. Se gira el bloque completo, así el marcador mantiene su
+// relación con las letras y la lectura de A/B/C/D no cambia.
 function triggerPrint(items, title) {
   const win = window.open('', '_blank')
 
@@ -86,11 +90,13 @@ function triggerPrint(items, title) {
   const pagesHtml = pages.map(pair => `
     <div class="page">
       ${pair.map(it => `
-        <div class="card-wrap">
-          <div class="card-svg">${it.svg}</div>
-          <div class="hint">A↑ B→ C↓ D← · rotar para que la respuesta esté arriba</div>
-          <div class="name">${it.name || `Tarjeta #${it.id}`}</div>
-          ${it.rut ? `<div class="rut">${it.rut}</div>` : ''}
+        <div class="slot">
+          <div class="card-wrap">
+            <div class="card-svg">${it.svg}</div>
+            <div class="hint">A↑ B→ C↓ D← · rotar para que la respuesta esté arriba</div>
+            <div class="name">${it.name || `Tarjeta #${it.id}`}</div>
+            ${it.rut ? `<div class="rut">${it.rut}</div>` : ''}
+          </div>
         </div>`).join('')}
     </div>`).join('')
 
@@ -98,17 +104,29 @@ function triggerPrint(items, title) {
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { background: white; font-family: Arial, sans-serif; }
+    /* Hoja carta fija (antes 100vh, que depende de la ventana y no del papel) */
     .page {
-      height: 100vh;
+      width: 8.5in; height: 11in; overflow: hidden;
       display: flex; flex-direction: column;
       justify-content: space-evenly; align-items: center;
       padding: 0.4in;
       page-break-after: always;
     }
     .page:last-child { page-break-after: auto; }
-    .card-wrap {
-      display: flex; flex-direction: column; align-items: center; gap: 8px;
+    /* El giro (transform) no cambia el espacio que ocupa un elemento, así que
+       cada tarjeta va dentro de un "slot" con las medidas ya giradas
+       (ancho = alto del bloque y viceversa) y se gira centrada en él. */
+    .slot {
+      width: 5.4in; height: 4.4in; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
       page-break-inside: avoid;
+    }
+    /* Centrado con flexbox (no con position: absolute): al imprimir, Chrome
+       ubicaba mal los bloques absolutos y la segunda tarjeta se salía de la hoja. */
+    .card-wrap {
+      width: 4.4in; height: 5.4in; flex-shrink: 0;
+      transform: rotate(90deg);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
     }
     .card-svg svg { width: 4in !important; height: 4in !important; }
     .hint { font-size: 10px; color: #888; }
