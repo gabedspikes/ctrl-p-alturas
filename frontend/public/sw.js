@@ -2,7 +2,7 @@
  * Service Worker — CTRL-P-ALT PWA
  * Network-first: online siempre sirve lo último; la caché es solo respaldo offline.
  */
-const CACHE_NAME = 'ctrl-p-alt-v3'   // súbelo en cada cambio grande para bustear caché
+const CACHE_NAME = 'ctrl-p-alt-v4'   // súbelo en cada cambio grande para bustear caché
 
 self.addEventListener('install', event => {
   self.skipWaiting()
@@ -30,7 +30,11 @@ self.addEventListener('fetch', event => {
   event.respondWith(
     fetch(request)
       .then(response => {
-        if (response.ok && request.method === 'GET') {
+        // Un archivo .js/.css que ya no existe (versión anterior) llega como la
+        // página index.html por la regla de _redirects: no se guarda en caché.
+        const wrongType = /\.(js|css)$/.test(url.pathname) &&
+          (response.headers.get('content-type') || '').includes('text/html')
+        if (response.ok && request.method === 'GET' && !wrongType) {
           const copy = response.clone()
           caches.open(CACHE_NAME).then(cache => cache.put(request, copy))
         }

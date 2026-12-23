@@ -5,21 +5,59 @@ import { AuthProvider, useAuth } from './lib/auth'
 import { useIsMobile } from './lib/useIsMobile.js'
 import { useIsPWA } from './lib/useIsPWA'
 import AuthPage from './pages/AuthPage'
-import CoursesPage from './pages/CoursesPage'
-import PresentationsPage from './pages/PresentationsPage'
-import SlideEditorPage from './pages/SlideEditorPage'
-import SessionPage from './pages/SessionPage'
-import ScanPage from './pages/ScanPage'
-import CardGeneratorPage from './pages/CardGeneratorPage'
 import './styles.css'
 import InstallPrompt from './components/InstallPrompt'
-import ScanEntryPage from './pages/ScanEntryPage'
-import CameraSetupPage from './pages/CameraSetupPage'
 import ErrorBoundary from './components/ErrorBoundary'
 import { installGlobalErrorHandlers } from './lib/errorLog'
 import { Sun, Moon } from 'lucide-react'
 
 installGlobalErrorHandlers()
+
+// ── Carga por partes ──────────────────────────────────────
+// Cada página se descarga recién cuando se abre. Así el teléfono (modo
+// escáner) solo baja el escáner, la pantalla del código y la calibración, y el
+// computador no baja el escáner ni el detector de tarjetas salvo que entre a
+// /scan. Lo común a todo (React, Supabase, inicio de sesión) va en el archivo
+// principal.
+//
+// Si se publica una versión nueva mientras alguien tiene la página abierta,
+// los archivos de la versión anterior ya no existen y la página no podría
+// cargarse. En ese caso se recarga una vez para tomar la versión nueva.
+const RELOAD_FLAG = 'chunk-reload'
+function lazyPage(load) {
+  return React.lazy(() => load()
+    .then(mod => { sessionStorage.removeItem(RELOAD_FLAG); return mod })
+    .catch(err => {
+      if (!sessionStorage.getItem(RELOAD_FLAG)) {
+        sessionStorage.setItem(RELOAD_FLAG, '1')
+        window.location.reload()
+        return new Promise(() => {})   // se queda cargando mientras recarga
+      }
+      sessionStorage.removeItem(RELOAD_FLAG)
+      throw err                        // segundo intento fallido: lo muestra ErrorBoundary
+    }))
+}
+
+// Escáner (teléfono)
+const loadScanPage = () => import('./pages/ScanPage')
+const ScanEntryPage   = lazyPage(() => import('./pages/ScanEntryPage'))
+const ScanPage        = lazyPage(loadScanPage)
+const CameraSetupPage = lazyPage(() => import('./pages/CameraSetupPage'))
+// App del computador
+const CoursesPage       = lazyPage(() => import('./pages/CoursesPage'))
+const PresentationsPage = lazyPage(() => import('./pages/PresentationsPage'))
+const SlideEditorPage   = lazyPage(() => import('./pages/SlideEditorPage'))
+const SessionPage       = lazyPage(() => import('./pages/SessionPage'))
+const CardGeneratorPage = lazyPage(() => import('./pages/CardGeneratorPage'))
+
+function PageLoading() {
+  return (
+    <div style={{ minHeight:'100vh', background:'var(--bg)', display:'flex',
+      alignItems:'center', justifyContent:'center', color:'var(--muted)' }}>
+      Cargando…
+    </div>
+  )
+}
 
 // ── Protected route ───────────────────────────────────────
 function Protected({ children }) {
@@ -99,8 +137,18 @@ function AppRoutes() {
   const isPWA = useIsPWA()
   const scannerMode = isMobile && isPWA
 
+  // En el teléfono, apenas carga la pantalla del código se descarga el escáner
+  // en segundo plano: al entrar a la sesión ya está listo, aunque la señal
+  // del colegio esté lenta en ese momento.
+  React.useEffect(() => {
+    if (!scannerMode) return
+    const idle = window.requestIdleCallback || (cb => setTimeout(cb, 1500))
+    idle(() => { loadScanPage().catch(() => {}) })
+  }, [scannerMode])
+
   return (
     <AuthProvider>
+      <React.Suspense fallback={<PageLoading />}>
       {scannerMode ? (
         <Routes>
           <Route path="/auth" element={<AuthGate />} />
@@ -122,6 +170,7 @@ function AppRoutes() {
           <Route path="/cards" element={<Protected><CardGeneratorPage /></Protected>} />
         </Routes>
       )}
+      </React.Suspense>
     </AuthProvider>
   )
 }
