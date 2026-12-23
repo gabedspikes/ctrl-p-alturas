@@ -2,8 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
-import { useIsMobile } from './lib/useIsMobile.js'
-import { useIsPWA } from './lib/useIsPWA'
+import { IS_PHONE } from './lib/deviceMode'
 import AuthPage from './pages/AuthPage'
 import './styles.css'
 import InstallPrompt from './components/InstallPrompt'
@@ -38,12 +37,12 @@ function lazyPage(load) {
     }))
 }
 
-// Escáner (teléfono)
+// Escáner (solo teléfono)
 const loadScanPage = () => import('./pages/ScanPage')
 const ScanEntryPage   = lazyPage(() => import('./pages/ScanEntryPage'))
 const ScanPage        = lazyPage(loadScanPage)
 const CameraSetupPage = lazyPage(() => import('./pages/CameraSetupPage'))
-// App del computador
+// App del computador (solo computador)
 const CoursesPage       = lazyPage(() => import('./pages/CoursesPage'))
 const PresentationsPage = lazyPage(() => import('./pages/PresentationsPage'))
 const SlideEditorPage   = lazyPage(() => import('./pages/SlideEditorPage'))
@@ -97,7 +96,6 @@ function Layout({ children }) {
           <NavLink to="/" end className={({isActive}) => isActive ? 'active' : ''}>Cursos</NavLink>
           <NavLink to="/presentations" className={({isActive}) => isActive ? 'active' : ''}>Slides</NavLink>
           <NavLink to="/cards" className={({isActive}) => isActive ? 'active' : ''}>Tarjetas</NavLink>
-          <NavLink to="/scan" className={({isActive}) => isActive ? 'active' : ''}>Escanear</NavLink>
         </div>
         <div style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:'.75rem' }}>
           {/* Muestra el modo al que se cambia, con ícono + texto */}
@@ -119,55 +117,51 @@ function Layout({ children }) {
         </div>
       </nav>
       <main className="main">{children}</main>
-      <InstallPrompt />
     </div>
   )
 }
 
 // ── Router ────────────────────────────────────────────────
 function AppRoutes() {
-  // PWA instalada en un teléfono → "modo escáner": la app solo escanea y
-  // controla las slides. El mismo teléfono en el navegador normal, o el
-  // computador (aunque tenga la PWA), siguen viendo la app completa.
-  // Los dos hooks se llaman SIEMPRE (antes `useIsMobile() && useIsPWA()`
-  // saltaba el segundo cuando el primero era false: al cruzar los 820px —
-  // redimensionar la ventana o girar el teléfono — React cambiaba la
-  // cantidad de hooks y la app se caía).
-  const isMobile = useIsMobile()
-  const isPWA = useIsPWA()
-  const scannerMode = isMobile && isPWA
+  // Teléfono → solo el escáner. Computador → todo lo demás, sin el escáner.
+  // Cada versión solo descarga sus propias páginas (ver lazyPage arriba).
+  // El modo se decide por el tipo de dispositivo al abrir la página
+  // (lib/deviceMode.js), no por el ancho de la ventana.
 
   // En el teléfono, apenas carga la pantalla del código se descarga el escáner
   // en segundo plano: al entrar a la sesión ya está listo, aunque la señal
   // del colegio esté lenta en ese momento.
   React.useEffect(() => {
-    if (!scannerMode) return
+    if (!IS_PHONE) return
     const idle = window.requestIdleCallback || (cb => setTimeout(cb, 1500))
     idle(() => { loadScanPage().catch(() => {}) })
-  }, [scannerMode])
+  }, [])
 
   return (
     <AuthProvider>
       <React.Suspense fallback={<PageLoading />}>
-      {scannerMode ? (
-        <Routes>
-          <Route path="/auth" element={<AuthGate />} />
-          <Route path="/scan" element={<Protected><ScanEntryPage /></Protected>} />
-          <Route path="/scan/camara" element={<Protected><CameraSetupPage /></Protected>} />
-          <Route path="/scan/:sessionId" element={<Protected><ScanPage /></Protected>} />
-          <Route path="*" element={<Navigate to="/scan" replace />} />
-        </Routes>
+      {IS_PHONE ? (
+        <>
+          <Routes>
+            <Route path="/auth" element={<AuthGate />} />
+            <Route path="/scan" element={<Protected><ScanEntryPage /></Protected>} />
+            <Route path="/scan/camara" element={<Protected><CameraSetupPage /></Protected>} />
+            <Route path="/scan/:sessionId" element={<Protected><ScanPage /></Protected>} />
+            <Route path="*" element={<Navigate to="/scan" replace />} />
+          </Routes>
+          {/* Instalar la app en el teléfono: pantalla completa y la sesión queda guardada */}
+          <InstallPrompt />
+        </>
       ) : (
         <Routes>
           <Route path="/auth" element={<AuthGate />} />
-          <Route path="/scan" element={<Protected><Layout><ScanEntryPage /></Layout></Protected>} />
-          <Route path="/scan/camara" element={<Protected><CameraSetupPage /></Protected>} />
-          <Route path="/scan/:sessionId" element={<Protected><ScanPage /></Protected>} />
           <Route path="/" element={<Protected><Layout><CoursesPage /></Layout></Protected>} />
           <Route path="/presentations" element={<Protected><Layout><PresentationsPage /></Layout></Protected>} />
           <Route path="/presentations/:id/edit" element={<Protected><SlideEditorPage /></Protected>} />
           <Route path="/sessions/:id" element={<Protected><SessionPage /></Protected>} />
           <Route path="/cards" element={<Protected><CardGeneratorPage /></Protected>} />
+          {/* Las direcciones del escáner (/scan…) y cualquier otra llevan al inicio */}
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       )}
       </React.Suspense>

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { logError, friendlyError } from '../lib/errorLog'
+import { useAuth } from '../lib/auth'
 
 // Pantalla del teléfono: el profe teclea el código de 6 dígitos que muestra
 // el computador y entra directo al escáner de esa sesión. Reemplaza al QR.
@@ -10,6 +11,12 @@ export default function ScanEntryPage() {
   const [code, setCode]     = useState('')
   const [error, setError]   = useState('')
   const [loading, setLoad]  = useState(false)
+  const { user, signOut }   = useAuth()
+
+  async function logout() {
+    if (!confirm('¿Cerrar sesión en este teléfono? Tendrás que volver a ingresar tu correo y contraseña para escanear.')) return
+    await signOut()   // la app vuelve sola a la pantalla de inicio de sesión
+  }
 
   async function submit(e) {
     e?.preventDefault()
@@ -31,6 +38,23 @@ export default function ScanEntryPage() {
   }
 
   return (
+    <div style={{ background: 'var(--bg)', minHeight: '100vh' }}>
+    {/* Barra superior del teléfono: quién está conectado y cerrar sesión */}
+    <div style={{
+      display: 'flex', alignItems: 'center', gap: '.75rem',
+      padding: 'calc(.6rem + env(safe-area-inset-top)) 1rem .6rem',
+      borderBottom: '1px solid var(--border)', background: 'var(--surface)',
+    }}>
+      <span className="nav-logo" style={{ fontSize: '.9rem', whiteSpace: 'nowrap' }}>◈ CTRL-ALT</span>
+      <span style={{ flex: 1, minWidth: 0, fontSize: '.72rem', color: 'var(--muted)',
+        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'right' }}>
+        {user?.email}
+      </span>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={logout} style={{ whiteSpace: 'nowrap' }}>
+        Cerrar sesión
+      </button>
+    </div>
+
     <div style={{ maxWidth: 360, margin: '2rem auto', padding: '0 1rem', textAlign: 'center' }}>
       <h1 style={{ marginBottom: '.25rem' }}>Escanear tarjetas</h1>
       <p style={{ color: 'var(--muted)', fontSize: '.9rem', marginBottom: '1.5rem' }}>
@@ -80,6 +104,7 @@ export default function ScanEntryPage() {
           Calibra la cámara y prueba la lectura de tarjetas sin iniciar una sesión.
         </p>
       </div>
+    </div>
     </div>
   )
 }
