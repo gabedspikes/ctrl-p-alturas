@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
 import { IS_PHONE } from './lib/deviceMode'
+import { prefetchSchoolYear } from './lib/schoolYear'
 import AuthPage from './pages/AuthPage'
 import './styles.css'
 import InstallPrompt from './components/InstallPrompt'
@@ -38,16 +39,46 @@ function lazyPage(load) {
 }
 
 // Escáner (solo teléfono)
-const loadScanPage = () => import('./pages/ScanPage')
-const ScanEntryPage   = lazyPage(() => import('./pages/ScanEntryPage'))
+const loadScanEntry   = () => import('./pages/ScanEntryPage')
+const loadScanPage    = () => import('./pages/ScanPage')
+const loadCameraSetup = () => import('./pages/CameraSetupPage')
+const ScanEntryPage   = lazyPage(loadScanEntry)
 const ScanPage        = lazyPage(loadScanPage)
-const CameraSetupPage = lazyPage(() => import('./pages/CameraSetupPage'))
+const CameraSetupPage = lazyPage(loadCameraSetup)
 // App del computador (solo computador)
-const CoursesPage       = lazyPage(() => import('./pages/CoursesPage'))
-const PresentationsPage = lazyPage(() => import('./pages/PresentationsPage'))
-const SlideEditorPage   = lazyPage(() => import('./pages/SlideEditorPage'))
-const SessionPage       = lazyPage(() => import('./pages/SessionPage'))
-const CardGeneratorPage = lazyPage(() => import('./pages/CardGeneratorPage'))
+const loadCourses       = () => import('./pages/CoursesPage')
+const loadPresentations = () => import('./pages/PresentationsPage')
+const loadSlideEditor   = () => import('./pages/SlideEditorPage')
+const loadSession       = () => import('./pages/SessionPage')
+const loadCards         = () => import('./pages/CardGeneratorPage')
+const CoursesPage       = lazyPage(loadCourses)
+const PresentationsPage = lazyPage(loadPresentations)
+const SlideEditorPage   = lazyPage(loadSlideEditor)
+const SessionPage       = lazyPage(loadSession)
+const CardGeneratorPage = lazyPage(loadCards)
+
+// ── Arranque en paralelo ──────────────────────────────────
+// Sin esto, al abrir la app todo iba en fila: revisar la sesión → descargar
+// la página → pedir el año escolar → pedir los datos. Ahora, apenas abre, se
+// piden al mismo tiempo el código de la página que se está abriendo y el año
+// escolar, mientras se revisa la sesión. (import() no descarga dos veces: lo
+// que se pide aquí lo reutiliza la página.)
+function preloadCurrentPage() {
+  const path = window.location.pathname
+  const load = IS_PHONE
+    ? (/^\/scan\/camara/.test(path) ? loadCameraSetup : /^\/scan\/[^/]+/.test(path) ? loadScanPage : loadScanEntry)
+    : path === '/' ? loadCourses
+    : /^\/presentations\/[^/]+\/edit/.test(path) ? loadSlideEditor
+    : path.startsWith('/presentations') ? loadPresentations
+    : path.startsWith('/sessions/') ? loadSession
+    : path.startsWith('/cards') ? loadCards
+    : null
+  load?.().catch(() => {})   // si falla, lazyPage lo maneja al mostrar la página
+}
+if (window.location.pathname !== '/auth') {
+  preloadCurrentPage()
+  if (!IS_PHONE) prefetchSchoolYear()   // el año escolar solo lo usan páginas del computador
+}
 
 function PageLoading() {
   return (

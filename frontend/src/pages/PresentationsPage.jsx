@@ -24,14 +24,17 @@ function PresentationModal({ onClose, onSave, initial }) {
   useEffect(() => {
     if (!CURRENT_YEAR) return
     async function load() {
-      const { data, error } = await supabase
-        .from('teacher_courses')
-        .select('id, course_id, subject_id, courses(name, grade_level, section, level_id), subjects(name)')
-        .eq('teacher_id', user.id)
-        .eq('year', CURRENT_YEAR)
-        .order('course_id')
+      // Cursos asignados y orden de niveles, pedidos al mismo tiempo
+      const [{ data, error }, { map: levelOrder }] = await Promise.all([
+        supabase
+          .from('teacher_courses')
+          .select('id, course_id, subject_id, courses(name, grade_level, section, level_id), subjects(name)')
+          .eq('teacher_id', user.id)
+          .eq('year', CURRENT_YEAR)
+          .order('course_id'),
+        fetchLevelOrder(),
+      ])
       // Cursos en orden por edad (Pre-Kinder → Cuarto Medio)
-      const { map: levelOrder } = await fetchLevelOrder()
       const order = new Map(sortCourses((data || []).map(a => ({ ...a.courses, id: a.course_id })), levelOrder)
         .map((c, i) => [c.id, i]))
       if (data) data.sort((a, b) => order.get(a.course_id) - order.get(b.course_id))
