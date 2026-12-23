@@ -6,8 +6,107 @@ import { logError, friendlyError } from '../lib/errorLog'
 import { useSchoolYear } from '../lib/schoolYear'
 import { resumeSessionRow } from '../lib/sessions'
 import { fetchLevelOrder, sortCourses } from '../lib/courseOrder'
-import { FileSliders, Plus, Pencil, Trash2, Play, AlertCircle } from 'lucide-react'
+import { copyPresentation } from '../lib/copyPresentation'
+import { FileSliders, Plus, Pencil, Trash2, Play, AlertCircle, Copy } from 'lucide-react'
 
+
+// ── Modal: Copiar Slides a otro curso ───────────────────
+// Para usar el mismo Slides en otra sección (2°A → 2°B), o una versión con
+// alguna pregunta distinta. La copia es independiente del original.
+function CopyPresentationModal({ source, onClose, onCopied }) {
+  const { user } = useAuth()
+  const CURRENT_YEAR = useSchoolYear()
+  const [title, setTitle] = useState(source.title)
+  const [assignments, setAssignments] = useState([])
+  const [target, setTarget] = useState('')        // id de teacher_courses
+  const [loading, setLoading] = useState(true)
+  const [copying, setCopying] = useState(false)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    if (!CURRENT_YEAR) return
+    ;(async () => {
+      const [{ data, error }, { map: levelOrder }] = await Promise.all([
+        supabase.from('teacher_courses')
+          .select('id, course_id, subject_id, courses(name, grade_level, section, level_id), subjects(name)')
+          .eq('teacher_id', user.id).eq('year', CURRENT_YEAR),
+        fetchLevelOrder(),
+      ])
+      if (error) { logError('copy.assignments', error); setErr(friendlyError(error, 'No se pudieron cargar tus cursos.')) }
+      const rows = data || []
+      const order = new Map(sortCourses(rows.map(a => ({ ...a.courses, id: a.course_id })), levelOrder).map((c, i) => [c.id, i]))
+      rows.sort((a, b) => order.get(a.course_id) - order.get(b.course_id) ||
+        String(a.subjects?.name || '').localeCompare(String(b.subjects?.name || ''), 'es'))
+      setAssignments(rows)
+      // Por defecto: otro curso con la misma materia (el caso 2°A → 2°B)
+      const pick = rows.find(a => a.subject_id === source.subject_id && a.course_id !== source.course_id)
+                || rows.find(a => a.course_id !== source.course_id) || rows[0]
+      if (pick) setTarget(pick.id)
+      setLoading(false)
+    })()
+  }, [CURRENT_YEAR])
+
+  async function submit(e) {
+    e.preventDefault()
+    const assignment = assignments.find(a => a.id === target)
+    if (!assignment) return
+    setCopying(true); setErr('')
+    try {
+      await copyPresentation({ source, title: title.trim() || source.title, assignment, teacherId: user.id })
+      onCopied()
+    } catch (error) {
+      logError('presentation.copy', error, { presentation: source.id })
+      setErr(friendlyError(error, 'No se pudo copiar el Slides. Intenta de nuevo.'))
+      setCopying(false)
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={() => !copying && onClose()}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <h2>Copiar Slides</h2>
+        <p style={{ color:'var(--muted)', fontSize:'.85rem', marginBottom:'1.25rem', lineHeight:1.5 }}>
+          Se crea un Slides nuevo con las mismas diapositivas e imágenes que
+          <strong style={{ color:'var(--text)' }}> {source.title}</strong>. La copia es independiente:
+          puedes cambiarle preguntas sin afectar al original, y cada una se pausa y se archiva por su cuenta.
+        </p>
+        {loading ? (
+          <p style={{ color:'var(--muted)', padding:'1rem 0' }}>Cargando...</p>
+        ) : assignments.length === 0 ? (
+          <p style={{ color:'var(--muted)', fontSize:'.85rem' }}>
+            No tienes cursos asignados este año. Contacta a tu administrador.
+          </p>
+        ) : (
+          <form onSubmit={submit}>
+            <div className="form-group">
+              <label>CURSO DE LA COPIA</label>
+              <select value={target} onChange={e => setTarget(e.target.value)} required>
+                {assignments.map(a => (
+                  <option key={a.id} value={a.id}>
+                    {a.courses?.name || 'Curso'} · {a.subjects?.name || 'Sin materia'}
+                    {a.course_id === source.course_id && a.subject_id === source.subject_id ? ' (mismo del original)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label>TÍTULO</label>
+              <input value={title} onChange={e => setTitle(e.target.value)} required/>
+            </div>
+            {err && <p style={{ color:'var(--danger)', fontSize:'.85rem', marginBottom:'.75rem' }}>{err}</p>}
+            <div className="modal-footer">
+              <button type="button" className="btn btn-ghost" onClick={onClose} disabled={copying}>Cancelar</button>
+              <button type="submit" className="btn btn-primary" disabled={copying || !target}>
+                <Copy size={13}/> {copying ? 'Copiando…' : 'Copiar'}
+              </button>
+            </div>
+          </form>
+        )}
+        {err && assignments.length === 0 && <p style={{ color:'var(--danger)', fontSize:'.85rem' }}>{err}</p>}
+      </div>
+    </div>
+  )
+}
 
 // ── Modal: Create / Edit Presentation ───────────────────
 function PresentationModal({ onClose, onSave, initial }) {
@@ -308,6 +407,7 @@ export default function PresentationsPage() {
   const [presentations, setPresentations] = useState([])
   const [modal, setModal]               = useState(null)
   const [sessionModal, setSessionModal] = useState(null)
+  const [copyModal, setCopyModal]       = useState(null)   // Slides a copiar
   const [paused, setPaused]             = useState(new Set())   // ids de tests con una sesión pausada
   const navigate = useNavigate()
 
@@ -452,6 +552,10 @@ async function deletePresentation(id) {
                 <button className="btn btn-primary btn-sm" onClick={() => setSessionModal(p)}>
                   <Play size={12}/> {paused.has(p.id) ? 'Retomar' : 'Ejecutar'}
                 </button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setCopyModal(p)}
+                  title="Copiar este Slides a otro curso (por ejemplo, de 2°A a 2°B)">
+                  <Copy size={12}/> Copiar
+                </button>
                 <button className="btn btn-danger btn-sm" onClick={() => deletePresentation(p.id)}>
                   <Trash2 size={12}/>
                 </button>
@@ -459,6 +563,14 @@ async function deletePresentation(id) {
             </div>
           ))}
         </div>
+      )}
+
+      {copyModal && (
+        <CopyPresentationModal
+          source={copyModal}
+          onClose={() => setCopyModal(null)}
+          onCopied={() => { setCopyModal(null); load() }}
+        />
       )}
 
       {modal && (

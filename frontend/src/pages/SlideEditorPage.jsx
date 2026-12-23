@@ -359,7 +359,12 @@ export default function SlideEditorPage() {
       return true
     } catch (error) {
       logError('editor.saveAll', error, { presentationId })
-      const msg = error?.code === '23503'
+      // Borrado bloqueado por Supabase (trigger slides_protect_responses): la
+      // pregunta tiene respuestas de una sesión que aún no se archiva. El
+      // mensaje de la base ya dice qué pregunta y de qué curso.
+      const msg = error?.hint === 'slides_protect_responses'
+        ? `No se guardó ningún cambio. ${error.message} Para seguir editando, sal sin guardar y vuelve a entrar.`
+        : error?.code === '23503'
         ? 'No se pudo guardar: una diapositiva borrada tiene respuestas de alumnos registradas mientras editabas.'
         : friendlyError(error, 'No se pudo guardar. Revisa la conexión y vuelve a presionar Guardar.')
       setSaveErr(msg)
