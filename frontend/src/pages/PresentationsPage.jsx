@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { logError, friendlyError } from '../lib/errorLog'
 import { useSchoolYear } from '../lib/schoolYear'
 import { resumeSessionRow } from '../lib/sessions'
+import { fetchLevelOrder, sortCourses } from '../lib/courseOrder'
 import { FileSliders, Plus, Pencil, Trash2, Play, AlertCircle } from 'lucide-react'
 
 
@@ -25,10 +26,15 @@ function PresentationModal({ onClose, onSave, initial }) {
     async function load() {
       const { data, error } = await supabase
         .from('teacher_courses')
-        .select('id, course_id, subject_id, courses(name, grade_level, section), subjects(name)')
+        .select('id, course_id, subject_id, courses(name, grade_level, section, level_id), subjects(name)')
         .eq('teacher_id', user.id)
         .eq('year', CURRENT_YEAR)
         .order('course_id')
+      // Cursos en orden por edad (Pre-Kinder → Cuarto Medio)
+      const { map: levelOrder } = await fetchLevelOrder()
+      const order = new Map(sortCourses((data || []).map(a => ({ ...a.courses, id: a.course_id })), levelOrder)
+        .map((c, i) => [c.id, i]))
+      if (data) data.sort((a, b) => order.get(a.course_id) - order.get(b.course_id))
 
       if (error) { logError('presentation.assignments', error); setSaveErr(friendlyError(error, 'No se pudieron cargar tus cursos.')) }
       const rows = data || []

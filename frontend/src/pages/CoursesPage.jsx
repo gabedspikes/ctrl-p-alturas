@@ -6,6 +6,7 @@ import { MAX_CARD } from '../lib/markers'
 import { parseRutInput } from '../lib/rut'
 import { logError, friendlyError } from '../lib/errorLog'
 import { useSchoolYear } from '../lib/schoolYear'
+import { levelOrderMap, sortCourses, sortLevels } from '../lib/courseOrder'
 import {
   Users, Plus, Trash2, Printer, ChevronDown, ChevronRight,
   Upload, UserMinus, UserCheck, AlertCircle
@@ -672,15 +673,16 @@ export default function CoursesPage() {
   async function load() {
     setLoading(true); setLoadErr('')
     const [{ data: courseData, error: e1 }, { data: levelData, error: e2 }, { data: tcData, error: e3 }] = await Promise.all([
-      supabase.from('courses').select('*').order('grade_level').order('section'),
+      supabase.from('courses').select('*'),   // se ordenan abajo por nivel (edad), no alfabético
       supabase.from('course_levels').select('*'),
       supabase.from('teacher_courses')
         .select('course_id').eq('teacher_id', user.id).eq('year', CURRENT_YEAR)
     ])
     const firstErr = e1 || e2 || e3
     if (firstErr) { logError('courses.load', firstErr); setLoadErr(friendlyError(firstErr, 'No se pudieron cargar los cursos.')) }
-    setAllCourses(courseData || [])
-    setLevels(levelData || [])
+    // Orden por edad: Pre-Kinder → Cuarto Medio (columna `orden` de course_levels)
+    setAllCourses(sortCourses(courseData, levelOrderMap(levelData)))
+    setLevels(sortLevels(levelData))
     const ids = new Set((tcData || []).map(tc => tc.course_id))
     setMyCourseIds(ids)
     setLoading(false)

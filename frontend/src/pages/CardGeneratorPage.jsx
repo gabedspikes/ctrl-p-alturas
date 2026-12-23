@@ -5,6 +5,7 @@ import { MARKERS } from '../lib/markers.js'
 import { supabase } from '../lib/supabase'
 import { logError, friendlyError } from '../lib/errorLog'
 import { useSchoolYear } from '../lib/schoolYear'
+import { fetchLevelOrder, sortCourses } from '../lib/courseOrder'
 
 // ── Single card SVG ───────────────────────────────────────
 // El nombre del alumno YA NO se dibuja dentro del SVG: se imprime grande
@@ -160,9 +161,11 @@ export default function CardGeneratorPage() {
 
   // Load courses
   useEffect(() => {
-    supabase.from('courses').select('id, name').order('name')
-      .then(({ data }) => {
-        setCourses(data || [])
+    Promise.all([
+      supabase.from('courses').select('id, name, level_id, grade_level, section'),
+      fetchLevelOrder(),
+    ]).then(([{ data }, { map }]) => {
+        setCourses(sortCourses(data, map))   // orden por edad, no alfabético
         if (courseId && !selectedCourse) setSelectedCourse(courseId)
       })
   }, [])
